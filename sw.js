@@ -4,7 +4,7 @@
  * chỉ dùng cache khi điện thoại mất mạng (offline).
  */
 
-const CACHE_NAME = 'coffee-shop-pwa-v15';
+const CACHE_NAME = 'coffee-shop-pwa-v16';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

@@ -189,7 +189,7 @@ async function renderLoginScreen(appEl) {
       <div class="login-wrapper">
         <div class="login-card space-y-4">
           <div class="text-center">
-            <div class="text-3xl mb-1">☕</div>
+            <img src="/icons/icon-192.png?v=16" alt="Logo App" style="width:68px;height:68px;border-radius:16px;margin:0 auto 0.5rem auto;display:block;object-fit:cover;border:2px solid #f59e0b;">
             <h1 class="text-xl font-bold text-amber-400">Đăng Ký Tài Khoản</h1>
             <p class="text-xs text-slate-400 mt-1">${hasAdmin ? 'Tạo tài khoản Nhân viên để bắt đầu sử dụng' : 'Tạo tài khoản Admin hoặc Nhân viên để bắt đầu sử dụng'}</p>
           </div>
@@ -346,7 +346,7 @@ async function renderLoginScreen(appEl) {
       <div class="login-wrapper">
         <div class="login-card space-y-4">
           <div class="text-center">
-            <div class="text-3xl mb-1">☕</div>
+            <img src="/icons/icon-192.png?v=16" alt="Logo App" style="width:68px;height:68px;border-radius:16px;margin:0 auto 0.5rem auto;display:block;object-fit:cover;border:2px solid #f59e0b;">
             <h1 class="text-xl font-bold text-amber-400">Chấm Công Quán Cà Phê</h1>
             <p class="text-xs text-slate-400 mt-1">${manualNameMode ? 'Nhập đúng họ tên và mã PIN 4 số của bạn' : 'Đăng nhập tài khoản của bạn'}</p>
           </div>
@@ -609,7 +609,7 @@ async function renderApp() {
     <div class="app-shell">
       <header class="app-header">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xl">☕</span>
+          <img src="/icons/icon-192.png?v=16" alt="Logo" style="width:36px;height:36px;border-radius:10px;object-fit:cover;flex-shrink:0;">
           <div class="min-w-0">
             <div class="font-bold text-sm text-slate-100 truncate">${escapeHtml(user.name)}</div>
             <div class="text-xs text-slate-400 truncate">
