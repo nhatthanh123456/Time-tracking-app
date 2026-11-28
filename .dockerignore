@@ -1,0 +1,14 @@
+# Không đưa mã nguồn thử nghiệm, thư viện cục bộ hay tệp nhạy cảm vào Docker build context
+node_modules
+dist
+tests
+.git
+.gitignore
+.firebase
+.firebaserc
+.env
+.env.*
+*.md
+*.log
+.DS_Store
+Thumbs.db

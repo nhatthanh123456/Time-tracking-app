@@ -1,0 +1,29 @@
+{
+  "name": "coffee-shop-attendance",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Hệ thống web app PWA Chấm công, Quản lý Thu nhập và Giao tiếp nội bộ cho quán cà phê",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "dependencies": {
+    "firebase": "^10.12.0"
+  },
+  "devDependencies": {
+    "vite": "^5.2.0"
+  },
+  "keywords": [
+    "pwa",
+    "attendance",
+    "payroll",
+    "coffee-shop",
+    "firebase",
+    "vanilla-js"
+  ],
+  "author": "Coffee Shop Dev Team",
+  "license": "MIT"
+}

@@ -1,0 +1,304 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (e.g. 'admin_01', 'emp_01' ... 'emp_25')
+// Public directory data:
+//   - id: string (required, 1-32 chars)
+//   - name: string (required, 1-50 chars)
+//   - role: string ('admin' | 'staff')
+//   - is_active: bool
+//   - avatar_url: string (optional, max 300 chars)
+//   - created_at: string | timestamp
+//
+// Subcollection: users/{userId}/private/credentials (No Mixed Content PII isolation)
+// Document ID: 'credentials'
+//   - user_id: string (must match parent userId)
+//   - pin_hash: string (SHA-256 hex string, exactly 64 chars)
+//   - hourly_rate_day: number (>= 0, <= 1000000)
+//   - hourly_rate_night: number (>= 0, <= 1000000)
+//   - updated_at: string | timestamp
+//
+// Collection: shifts
+// Document ID: {shiftId} (e.g. '2026-11-20_emp_01_morning')
+//   - user_id: string (required)
+//   - user_name: string (required, max 50 chars)
+//   - date: string (format YYYY-MM-DD)
+//   - year_month: string (format YYYY-MM)
+//   - shift_code: string ('morning' | 'afternoon' | 'evening' | 'night' | 'custom')
+//   - start_time: string (HH:mm)
+//   - end_time: string (HH:mm)
+//   - day_hours: number (>= 0, <= 24)
+//   - night_hours: number (>= 0, <= 24)
+//   - total_hours: number (> 0, <= 24)
+//   - calculated_wage: number (>= 0)
+//   - status: string ('completed' | 'transferred' | 'cancelled')
+//   - updated_at: timestamp | string
+//   - updated_by: string
+//
+// Collection: month_locks
+// Document ID: {yearMonth} (format YYYY-MM, e.g. '2026-11')
+//   - year_month: string (required, 7 chars)
+//   - is_locked: bool
+//   - locked_at: timestamp | string
+//   - locked_by: string
+//   - total_shifts: number (>= 0)
+//   - total_hours: number (>= 0)
+//   - total_payroll: number (>= 0)
+//
+// Collection: adjustments
+// Document ID: {adjustmentId}
+//   - user_id: string
+//   - year_month: string (YYYY-MM)
+//   - type: string ('bonus' | 'penalty')
+//   - amount: number (> 0, <= 10000000)
+//   - reason: string (1-200 chars)
+//   - created_at: timestamp | string
+//   - created_by: string
+//
+// Collection: shift_transfers
+// Document ID: {transferId}
+//   - sender_id: string
+//   - sender_name: string
+//   - target_user_id: string (optional, or 'all')
+//   - target_user_name: string
+//   - shift_id: string
+//   - shift_date: string (YYYY-MM-DD)
+//   - shift_code: string
+//   - shift_hours: number (> 0)
+//   - calculated_wage: number (>= 0)
+//   - status: string ('pending' | 'accepted' | 'cancelled')
+//   - receiver_id: string (optional)
+//   - receiver_name: string (optional)
+//   - created_at: timestamp | string
+//   - accepted_at: timestamp | string (optional)
+//
+// Collection: chat_messages
+// Document ID: {messageId}
+//   - channel_type: string ('general' | 'private')
+//   - room_id: string ('general' or 'uidA_uidB')
+//   - sender_id: string
+//   - sender_name: string (max 50 chars)
+//   - sender_role: string ('admin' | 'staff')
+//   - text: string (max 1000 chars)
+//   - image_url: string (optional, max 500 chars)
+//   - transfer_id: string (optional)
+//   - is_pinned: bool
+//   - created_at: timestamp | string
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'admin' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && (
+        ('user_id' in resource.data && request.auth.uid == resource.data.user_id) ||
+        ('sender_id' in resource.data && request.auth.uid == resource.data.sender_id)
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validString(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function validOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isMonthLocked(yearMonth) {
+      return exists(/databases/$(database)/documents/month_locks/$(yearMonth)) &&
+             get(/databases/$(database)/documents/month_locks/$(yearMonth)).data.is_locked == true;
+    }
+
+    // -------------------------------------------------------------
+    // Domain Validators
+    // -------------------------------------------------------------
+    function isValidUser(data) {
+      return hasRequiredFields(['id', 'name', 'role', 'is_active']) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 32 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+             data.role in ['admin', 'staff'] &&
+             data.is_active is bool &&
+             validOptionalString('avatar_url', 0, 300);
+    }
+
+    function isValidCredential(data) {
+      return hasRequiredFields(['user_id', 'pin_hash', 'hourly_rate_day', 'hourly_rate_night']) &&
+             data.user_id is string &&
+             data.pin_hash is string && data.pin_hash.size() == 64 &&
+             data.hourly_rate_day is number && data.hourly_rate_day >= 0 && data.hourly_rate_day <= 1000000 &&
+             data.hourly_rate_night is number && data.hourly_rate_night >= 0 && data.hourly_rate_night <= 1000000;
+    }
+
+    function isValidShift(data) {
+      return hasRequiredFields(['user_id', 'user_name', 'date', 'year_month', 'shift_code', 'start_time', 'end_time', 'day_hours', 'night_hours', 'total_hours', 'calculated_wage', 'status']) &&
+             data.user_id is string &&
+             data.user_name is string && data.user_name.size() <= 50 &&
+             data.date is string && data.date.size() == 10 &&
+             data.year_month is string && data.year_month.size() == 7 &&
+             data.shift_code in ['morning', 'afternoon', 'evening', 'night', 'custom'] &&
+             data.start_time is string && data.start_time.size() == 5 &&
+             data.end_time is string && data.end_time.size() == 5 &&
+             data.day_hours is number && data.day_hours >= 0 && data.day_hours <= 24 &&
+             data.night_hours is number && data.night_hours >= 0 && data.night_hours <= 24 &&
+             data.total_hours is number && data.total_hours > 0 && data.total_hours <= 24 &&
+             data.calculated_wage is number && data.calculated_wage >= 0 &&
+             data.status in ['completed', 'transferred', 'cancelled'];
+    }
+
+    function isValidAdjustment(data) {
+      return hasRequiredFields(['user_id', 'year_month', 'type', 'amount', 'reason']) &&
+             data.user_id is string &&
+             data.year_month is string && data.year_month.size() == 7 &&
+             data.type in ['bonus', 'penalty'] &&
+             data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200;
+    }
+
+    function isValidShiftTransfer(data) {
+      return hasRequiredFields(['sender_id', 'sender_name', 'shift_id', 'shift_date', 'shift_code', 'shift_hours', 'calculated_wage', 'status']) &&
+             data.sender_id is string &&
+             data.sender_name is string && data.sender_name.size() <= 50 &&
+             data.shift_id is string &&
+             data.shift_date is string &&
+             data.shift_hours is number && data.shift_hours > 0 &&
+             data.calculated_wage is number && data.calculated_wage >= 0 &&
+             data.status in ['pending', 'accepted', 'cancelled'];
+    }
+
+    function isValidChatMessage(data) {
+      return hasRequiredFields(['channel_type', 'room_id', 'sender_id', 'sender_name', 'sender_role', 'text', 'is_pinned']) &&
+             data.channel_type in ['general', 'private'] &&
+             data.room_id is string && data.room_id.size() <= 100 &&
+             data.sender_id is string &&
+             data.sender_name is string && data.sender_name.size() <= 50 &&
+             data.sender_role in ['admin', 'staff'] &&
+             data.text is string && data.text.size() <= 1000 &&
+             data.is_pinned is bool &&
+             validOptionalString('image_url', 0, 500) &&
+             validOptionalString('transfer_id', 0, 100);
+    }
+
+    // -------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------
+
+    // 1. Users collection (Public directory: names, active status)
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if isAdmin();
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && (
+        isAdmin() ||
+        (isOwner(userId) && request.resource.data.role == resource.data.role)
+      );
+
+      // Private credentials subcollection (PIN hash & wage rates)
+      match /private/credentials {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if (isOwner(userId) || isAdmin()) && isValidCredential(request.resource.data);
+      }
+    }
+
+    // 2. Shifts collection
+    match /shifts/{shiftId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidShift(request.resource.data) &&
+                       !isMonthLocked(request.resource.data.year_month) &&
+                       (request.resource.data.user_id == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() && isValidShift(request.resource.data) &&
+                       !isMonthLocked(request.resource.data.year_month) &&
+                       (isDocOwner() || isAdmin() || request.resource.data.status == 'transferred');
+      allow delete: if (isDocOwner() && !isMonthLocked(resource.data.year_month)) || isAdmin();
+    }
+
+    // 3. Month Locks (Admin Payroll freeze)
+    match /month_locks/{yearMonth} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // 4. Adjustments (Bonus / Penalty)
+    match /adjustments/{adjustmentId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+      allow write: if isAdmin() && isValidAdjustment(request.resource.data);
+    }
+
+    // 5. Autonomous Shift Transfers (P2P without Admin approval)
+    match /shift_transfers/{transferId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidShiftTransfer(request.resource.data) &&
+                       request.resource.data.sender_id == request.auth.uid;
+      // Receiver can accept or sender can cancel
+      allow update: if isAuthenticated() && isValidShiftTransfer(request.resource.data) && (
+        // Sender cancels
+        (resource.data.sender_id == request.auth.uid && request.resource.data.status == 'cancelled') ||
+        // Receiver accepts without admin approval
+        (resource.data.status == 'pending' && request.resource.data.status == 'accepted' && request.resource.data.receiver_id == request.auth.uid) ||
+        isAdmin()
+      );
+      allow delete: if isAdmin() || (resource.data.sender_id == request.auth.uid && resource.data.status == 'cancelled');
+    }
+
+    // 6. Chat Messages (General + 1-1 Private with Owner)
+    match /chat_messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.channel_type == 'general' ||
+        (resource.data.channel_type == 'private' && (
+          resource.data.sender_id == request.auth.uid ||
+          resource.data.room_id.matches('^' + request.auth.uid + '_.*') ||
+          resource.data.room_id.matches('^.*_' + request.auth.uid + '$') ||
+          resource.data.room_id == request.auth.uid ||
+          isAdmin()
+        ))
+      );
+      allow create: if isAuthenticated() && isValidChatMessage(request.resource.data) &&
+                       request.resource.data.sender_id == request.auth.uid && (
+                         request.resource.data.channel_type == 'general' ||
+                         (request.resource.data.channel_type == 'private' && (
+                           request.resource.data.room_id.matches('^' + request.auth.uid + '_.*') ||
+                           request.resource.data.room_id.matches('^.*_' + request.auth.uid + '$') ||
+                           request.resource.data.room_id == request.auth.uid ||
+                           isAdmin()
+                         ))
+                       );
+      // Only Admin can toggle is_pinned on messages
+      allow update: if isAuthenticated() && (
+        isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_pinned'])
+      );
+      allow delete: if isAdmin() || (resource.data.sender_id == request.auth.uid);
+    }
+  }
+}
