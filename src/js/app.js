@@ -7,6 +7,7 @@
 
 import { Storage } from './storage.js';
 import { AppState } from './state.js';
+import { parseVNDRate, formatCurrency } from './config.js';
 import { initPWA, triggerPWAInstall } from './pwa.js';
 import { renderStaffView } from './calendar.js';
 import { renderAdminView } from './admin.js';
@@ -276,9 +277,9 @@ async function renderLoginScreen(appEl) {
       const role = roleSelect.value;
       const name = appEl.querySelector('#reg-name').value.trim();
       const position = role === 'admin' ? 'Chủ quán' : 'Nhân viên';
-      const rateDay = role === 'admin' ? 0 : (Number(appEl.querySelector('#reg-rate-day').value) || 25000);
+      const rateDay = role === 'admin' ? 0 : (parseVNDRate(appEl.querySelector('#reg-rate-day').value) || 25000);
       const rawNight = appEl.querySelector('#reg-rate-night').value.trim();
-      const rateNight = role === 'admin' ? 0 : (rawNight === '' ? 0 : Math.max(0, Number(rawNight) || 0));
+      const rateNight = role === 'admin' ? 0 : (rawNight === '' ? 0 : parseVNDRate(rawNight));
       const pin = appEl.querySelector('#reg-pin').value.trim();
       const pinConfirm = appEl.querySelector('#reg-pin-confirm').value.trim();
       const rememberPin = appEl.querySelector('#reg-remember-pin').checked;

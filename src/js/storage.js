@@ -6,6 +6,7 @@
 
 import { SEED_USERS, SEED_SHIFTS, SEED_ADJUSTMENTS, SEED_TRANSFERS, SEED_CHAT } from './seed-data.js';
 import { calculateShiftWage } from './shifts.js';
+import { parseVNDRate } from './config.js';
 import { db, isFirebaseConfigured } from './firebase-config.js';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, getDocs } from 'firebase/firestore';
 
@@ -516,8 +517,10 @@ export const Storage = {
     
     // Automatically calculate wage if not explicitly provided
     const user = await this.getUserById(shiftData.userId || shiftData.user_id);
-    const rateDay = shiftData.rateDay !== undefined ? shiftData.rateDay : (shiftData.rate_day !== undefined ? shiftData.rate_day : (user ? (user.hourly_rate_day || 25000) : 25000));
-    const rateNight = shiftData.rateNight !== undefined ? shiftData.rateNight : (shiftData.rate_night !== undefined ? shiftData.rate_night : (user ? (user.hourly_rate_night || 35000) : 35000));
+    const rawRateDay = shiftData.rateDay !== undefined ? shiftData.rateDay : (shiftData.rate_day !== undefined ? shiftData.rate_day : (user ? (user.hourly_rate_day ?? 25000) : 25000));
+    const rawRateNight = shiftData.rateNight !== undefined ? shiftData.rateNight : (shiftData.rate_night !== undefined ? shiftData.rate_night : (user ? (user.hourly_rate_night ?? 0) : 0));
+    const rateDay = parseVNDRate(rawRateDay);
+    const rateNight = parseVNDRate(rawRateNight);
     const startTime = shiftData.startTime || shiftData.start_time || '';
     const endTime = shiftData.endTime || shiftData.end_time || '';
 

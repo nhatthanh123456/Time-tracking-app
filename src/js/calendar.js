@@ -7,7 +7,7 @@
  * - Thanh tổng kết tháng ghim cố định
  */
 
-import { SHIFT_CONFIG, getAllShifts, formatCurrency, formatHours } from './config.js';
+import { SHIFT_CONFIG, getAllShifts, formatCurrency, formatHours, parseVNDRate } from './config.js';
 import { calculateShiftWage, copyWeeklySchedule, addDays } from './shifts.js';
 import { Storage } from './storage.js';
 import { AppState } from './state.js';
@@ -59,12 +59,29 @@ export async function renderStaffView(container, showToast) {
   let baseSalary = 0;
 
   for (const s of shifts) {
+    // Tự động chữa lành nếu đơn giá bị lưu nhầm dạng số thập phân do dấu chấm hàng nghìn (< 1000)
+    const rawRateDay = s.rateDay ?? s.rate_day;
+    const rawRateNight = s.rateNight ?? s.rate_night;
+    if ((rawRateDay < 1000 && rawRateDay > 0) || (rawRateNight < 1000 && rawRateNight > 0)) {
+      const fixedRateDay = parseVNDRate(rawRateDay) || parseVNDRate(user.hourly_rate_day) || 25000;
+      const fixedRateNight = parseVNDRate(rawRateNight) || parseVNDRate(user.hourly_rate_night) || 0;
+      const dH = Number(s.totalDayHours ?? s.day_hours ?? 0);
+      const nH = Number(s.totalNightHours ?? s.night_hours ?? 0);
+      const newW = Math.round(dH * fixedRateDay + nH * fixedRateNight);
+      s.wage = newW;
+      s.calculated_wage = newW;
+      s.rateDay = fixedRateDay;
+      s.rate_day = fixedRateDay;
+      s.rateNight = fixedRateNight;
+      s.rate_night = fixedRateNight;
+    }
+
     if (!shiftsByDate[s.date]) shiftsByDate[s.date] = [];
     shiftsByDate[s.date].push(s);
     totalShifts += 1;
     const h = Number(s.total_hours || ((s.totalDayHours || 0) + (s.totalNightHours || 0)));
     totalHours += h;
-    baseSalary += Number(s.wage || s.calculated_wage || 0);
+    baseSalary += Number(s.wage ?? s.calculated_wage ?? 0);
   }
 
   // Tính thưởng và phạt
@@ -758,17 +775,30 @@ async function openTransferModal(modalRoot, shiftId, shiftName, dateStr, user, s
  * Modal cho nhân viên tự cài đặt đơn giá lương ca ngày & ca khuya
  */
 function openRateModal(modalRoot, user, showToast, onSaved) {
+  const currentDay = parseVNDRate(user.hourly_rate_day) || 25000;
+  const currentNight = parseVNDRate(user.hourly_rate_night) || 0;
+
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="rate-backdrop">
       <div class="modal-panel space-y-4">
         <h3 class="text-lg font-bold text-amber-400">⚙️ Cài đặt mức lương cá nhân</h3>
         <div>
           <label class="text-xs text-slate-400 block mb-1">Đơn giá Ca ngày (Sáng, Chiều, Tối) - VNĐ/giờ</label>
-          <input id="inp-rate-day" type="number" step="any" inputmode="decimal" min="0" class="input" value="${user.hourly_rate_day ?? 25000}">
+          <input id="inp-rate-day" type="text" inputmode="decimal" class="input" value="${currentDay}">
+          <div id="prev-rate-day" class="text-xs text-emerald-400 font-semibold mt-1">
+            👁️ Tương đương: ${formatCurrency(currentDay)}/h
+          </div>
         </div>
         <div>
           <label class="text-xs text-slate-400 block mb-1">Đơn giá Ca khuya (23:30 - 07:00) - VNĐ/giờ</label>
-          <input id="inp-rate-night" type="number" step="any" inputmode="decimal" min="0" class="input" value="${user.hourly_rate_night ?? 0}">
+          <input id="inp-rate-night" type="text" inputmode="decimal" class="input" value="${currentNight}">
+          <div id="prev-rate-night" class="text-xs text-amber-400 font-semibold mt-1">
+            👁️ Tương đương: ${formatCurrency(currentNight)}/h
+          </div>
+        </div>
+        <div class="card p-2 text-xs text-slate-300 space-y-1" style="background: var(--bg-slate-900);">
+          <div>💡 <strong>Cách gõ:</strong> Có thể gõ <strong>21172</strong>, hoặc <strong>21.172</strong>, hoặc <strong>21.5</strong> (21.5k).</div>
+          <div class="text-amber-400">🔄 Khi lưu, toàn bộ các ca làm trong tháng ${AppState.currentMonth} sẽ tự động được tính lại tiền ngay lập tức!</div>
         </div>
         <div class="flex gap-2">
           <button type="button" id="btn-close-rate" class="btn btn-secondary flex-1">Đóng</button>
@@ -778,11 +808,26 @@ function openRateModal(modalRoot, user, showToast, onSaved) {
     </div>
   `;
 
+  const inpDay = modalRoot.querySelector('#inp-rate-day');
+  const inpNight = modalRoot.querySelector('#inp-rate-night');
+  const prevDay = modalRoot.querySelector('#prev-rate-day');
+  const prevNight = modalRoot.querySelector('#prev-rate-night');
+
+  inpDay.oninput = () => {
+    const val = parseVNDRate(inpDay.value);
+    prevDay.textContent = `👁️ Tương đương: ${formatCurrency(val)}/h`;
+  };
+
+  inpNight.oninput = () => {
+    const val = parseVNDRate(inpNight.value);
+    prevNight.textContent = `👁️ Tương đương: ${formatCurrency(val)}/h`;
+  };
+
   modalRoot.querySelector('#btn-close-rate').onclick = () => { modalRoot.innerHTML = ''; };
   modalRoot.querySelector('#btn-save-rate').onclick = async () => {
-    const dayVal = Number(modalRoot.querySelector('#inp-rate-day').value);
-    const nightVal = Number(modalRoot.querySelector('#inp-rate-night').value);
-    if (isNaN(dayVal) || dayVal < 0 || isNaN(nightVal) || nightVal < 0) {
+    const dayVal = parseVNDRate(inpDay.value);
+    const nightVal = parseVNDRate(inpNight.value);
+    if (dayVal < 0 || nightVal < 0) {
       showToast('Đơn giá lương phải là số không âm!', 'error');
       return;
     }
@@ -792,8 +837,27 @@ function openRateModal(modalRoot, user, showToast, onSaved) {
         hourly_rate_night: nightVal
       });
       AppState.setCurrentUser(updated);
+
+      // Tự động tính toán lại toàn bộ ca làm trong tháng đang xem theo mức lương mới (nếu tháng chưa bị khóa)
+      const currentMonth = AppState.currentMonth;
+      const lock = await Storage.getMonthLock(currentMonth);
+      if (!lock || (!lock.isLocked && !lock.locked)) {
+        const monthShifts = await Storage.getShiftsByMonth(currentMonth, user.id);
+        for (const s of monthShifts) {
+          await Storage.saveShift({
+            ...s,
+            rateDay: dayVal,
+            rateNight: nightVal,
+            wage: undefined,
+            calculated_wage: undefined,
+            dayMinutes: undefined,
+            nightMinutes: undefined
+          });
+        }
+      }
+
       modalRoot.innerHTML = '';
-      showToast('Đã cập nhật mức lương mới!', 'success');
+      showToast('Đã cập nhật mức lương và tự động tính lại toàn bộ tiền công!', 'success');
       onSaved();
     } catch (err) {
       showToast(err.message || 'Không thể lưu mức lương!', 'error');

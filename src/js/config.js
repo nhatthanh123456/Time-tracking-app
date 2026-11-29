@@ -84,3 +84,34 @@ export function formatHours(hours) {
   const h = Number(hours);
   return (Number.isInteger(h) ? h : h.toFixed(1)) + 'h';
 }
+
+/**
+ * Phân tích mức lương thông minh (xử lý dấu chấm/phẩy ngăn cách hàng nghìn như 21.172 hay 21,172 hay 22.5k)
+ * @param {string|number} input
+ * @returns {number}
+ */
+export function parseVNDRate(input) {
+  if (input === null || input === undefined || input === '') return 0;
+  const str = String(input).trim();
+  if (!str) return 0;
+
+  // Nếu người dùng nhập dạng có dấu chấm hoặc phẩy ngăn cách hàng nghìn (VD: "21.172" hoặc "21,172")
+  if (/^\d+[.,]\d{3}$/.test(str)) {
+    return Number(str.replace(/[.,]/g, ''));
+  }
+
+  // Chuyển dấu phẩy thành dấu chấm cho trường hợp số thập phân
+  const num = Number(str.replace(/,/g, '.'));
+  if (isNaN(num) || num <= 0) return 0;
+
+  // Nếu nhập số nhỏ hơn 1000 (ví dụ 21.172, 22.5, 25): ở VN tiền lương theo giờ tính theo hàng nghìn đồng
+  if (num < 1000) {
+    if (str.includes('.') && str.split('.')[1].length === 3) {
+      return Math.round(num * 1000);
+    }
+    // Gõ 22.5 -> 22.500đ, gõ 25 -> 25.000đ
+    return Math.round(num * 1000);
+  }
+
+  return Number(num.toFixed(2));
+}

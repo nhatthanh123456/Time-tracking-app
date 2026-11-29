@@ -7,7 +7,7 @@
  * (Đã bỏ hoàn toàn chức năng xuất Excel theo yêu cầu)
  */
 
-import { SHIFT_CONFIG, getAllShifts, formatCurrency, formatHours } from './config.js';
+import { SHIFT_CONFIG, getAllShifts, formatCurrency, formatHours, parseVNDRate } from './config.js';
 import { Storage } from './storage.js';
 import { AppState } from './state.js';
 
@@ -703,8 +703,8 @@ function openAddStaffModal(modalRoot, showToast, onSaved) {
     const name = modalRoot.querySelector('#new-staff-name').value.trim();
     const position = modalRoot.querySelector('#new-staff-pos').value.trim() || 'Nhân viên';
     const pin = modalRoot.querySelector('#new-staff-pin').value.trim();
-    const rateDay = Number(modalRoot.querySelector('#new-staff-day').value) || 25000;
-    const rateNight = Number(modalRoot.querySelector('#new-staff-night').value) || 35000;
+    const rateDay = parseVNDRate(modalRoot.querySelector('#new-staff-day').value) || 25000;
+    const rateNight = parseVNDRate(modalRoot.querySelector('#new-staff-night').value);
 
     if (!name) {
       showToast('Vui lòng nhập họ tên nhân viên!', 'error');
