@@ -57,6 +57,54 @@ function getLocalData(key) {
 
 let cloudSyncStarted = false;
 const cloudChangeCallbacks = new Set();
+const BACKUP_KEY = 'coffeeshop_cloud_backup_v1';
+const cloudSyncStatus = {
+  ok: true,
+  error: null,
+  usingBackup: false,
+  lastSyncAt: null
+};
+
+function saveBackupSnapshot() {
+  if (!hasLocalStorage()) return false;
+  try {
+    const users = getLocalData(STORAGE_KEYS.USERS) || [];
+    if (!Array.isArray(users) || users.length === 0) return false;
+    const snapshot = {
+      savedAt: new Date().toISOString(),
+      users,
+      shifts: getLocalData(STORAGE_KEYS.SHIFTS) || [],
+      month_locks: getLocalData(STORAGE_KEYS.LOCKS) || [],
+      adjustments: getLocalData(STORAGE_KEYS.ADJUSTMENTS) || [],
+      shift_transfers: getLocalData(STORAGE_KEYS.TRANSFERS) || []
+    };
+    window.localStorage.setItem(BACKUP_KEY, JSON.stringify(snapshot));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function restoreBackupSnapshot() {
+  if (!hasLocalStorage()) return false;
+  try {
+    const raw = window.localStorage.getItem(BACKUP_KEY);
+    if (!raw) return false;
+    const snapshot = JSON.parse(raw);
+    if (!snapshot || !Array.isArray(snapshot.users) || snapshot.users.length === 0) {
+      return false;
+    }
+    setLocalData(STORAGE_KEYS.USERS, snapshot.users, true);
+    if (Array.isArray(snapshot.shifts)) setLocalData(STORAGE_KEYS.SHIFTS, snapshot.shifts, true);
+    if (Array.isArray(snapshot.month_locks)) setLocalData(STORAGE_KEYS.LOCKS, snapshot.month_locks, true);
+    if (Array.isArray(snapshot.adjustments)) setLocalData(STORAGE_KEYS.ADJUSTMENTS, snapshot.adjustments, true);
+    if (Array.isArray(snapshot.shift_transfers)) setLocalData(STORAGE_KEYS.TRANSFERS, snapshot.shift_transfers, true);
+    cloudSyncStatus.usingBackup = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 function sanitizeForFirestore(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -171,6 +219,18 @@ export const Storage = {
     ensureInitialized();
   },
 
+  getCloudSyncStatus() {
+    return { ...cloudSyncStatus };
+  },
+
+  saveBackupSnapshot() {
+    return saveBackupSnapshot();
+  },
+
+  restoreBackupSnapshot() {
+    return restoreBackupSnapshot();
+  },
+
   /**
    * Tải dữ liệu ban đầu từ Cloud Firestore trước khi vẽ giao diện
    * Giúp các máy mới / PWA vừa cài thấy ngay tài khoản đã tạo trên đám mây
@@ -194,9 +254,22 @@ export const Storage = {
           setLocalData(storageKey, docs, true);
         })
       );
+      cloudSyncStatus.ok = true;
+      cloudSyncStatus.error = null;
+      cloudSyncStatus.usingBackup = false;
+      cloudSyncStatus.lastSyncAt = new Date().toISOString();
+      saveBackupSnapshot();
       return true;
     } catch (err) {
       console.warn('[Firestore] Không thể tải dữ liệu ban đầu:', err.message);
+      cloudSyncStatus.ok = false;
+      cloudSyncStatus.error = err.message || 'CLOUD_SYNC_ERROR';
+      const currentUsers = getLocalData(STORAGE_KEYS.USERS) || [];
+      if (currentUsers.length === 0) {
+        restoreBackupSnapshot();
+      } else {
+        cloudSyncStatus.usingBackup = true;
+      }
       return false;
     }
   },
@@ -226,6 +299,13 @@ export const Storage = {
             docs.push({ id: d.id, ...d.data() });
           });
           setLocalData(storageKey, docs, true);
+          cloudSyncStatus.ok = true;
+          cloudSyncStatus.error = null;
+          cloudSyncStatus.usingBackup = false;
+          cloudSyncStatus.lastSyncAt = new Date().toISOString();
+          if (entity === 'users' && docs.length > 0) {
+            saveBackupSnapshot();
+          }
 
           if (entity === 'chat_messages') {
             for (const listener of Array.from(chatListeners)) {
@@ -241,6 +321,8 @@ export const Storage = {
         },
         (err) => {
           console.warn(`[Firestore] Không thể đồng bộ ${entity}:`, err.message);
+          cloudSyncStatus.ok = false;
+          cloudSyncStatus.error = err.message || 'CLOUD_SYNC_ERROR';
         }
       );
     }

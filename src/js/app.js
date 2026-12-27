@@ -178,9 +178,32 @@ async function renderLoginScreen(appEl) {
     return (a.name || '').localeCompare(b.name || '', 'vi');
   });
 
-  // Nếu chưa có tài khoản nào, tự mở sẵn tab Đăng ký mới
-  if (activeUsers.length === 0) {
+  const cloudStatus = Storage.getCloudSyncStatus ? Storage.getCloudSyncStatus() : { ok: true, usingBackup: false };
+
+  // Nếu chưa có tài khoản nào VÀ kết nối server bình thường thì mới mở tab Đăng ký mới
+  if (activeUsers.length === 0 && cloudStatus.ok) {
     authMode = 'register';
+  }
+
+  if (activeUsers.length === 0 && !cloudStatus.ok) {
+    appEl.innerHTML = `
+      <div class="login-wrapper">
+        <div class="login-card space-y-4 text-center">
+          <img src="/icons/icon-192.png?v=16" alt="Logo App" style="width:68px;height:68px;border-radius:16px;margin:0 auto;display:block;object-fit:cover;border:2px solid #f59e0b;">
+          <h1 class="text-xl font-bold text-amber-400">Chấm Công Quán Cà Phê</h1>
+          <div class="card p-3 space-y-2" style="background: rgba(245,158,11,0.12); border-color: var(--color-amber-500);">
+            <div class="text-sm font-bold text-amber-400">⚠️ Chưa kết nối được máy chủ</div>
+            <div class="text-xs text-slate-300">Tài khoản của bạn vẫn an toàn trên máy chủ. Hãy kiểm tra mạng và bấm tải lại.</div>
+          </div>
+          <button type="button" id="btn-retry-cloud-sync" class="btn btn-primary w-full">🔄 Thử kết nối lại</button>
+        </div>
+      </div>
+    `;
+    appEl.querySelector('#btn-retry-cloud-sync').onclick = async () => {
+      await Storage.loadInitialCloudData();
+      renderApp();
+    };
+    return;
   }
 
   const hasAdmin = activeUsers.some((u) => u.role === 'admin');
@@ -253,6 +276,14 @@ async function renderLoginScreen(appEl) {
     `;
 
     appEl.querySelector('#btn-login-install-app').onclick = () => handleInstallClick();
+
+    const retryInlineBtn = appEl.querySelector('#btn-sync-retry-inline');
+    if (retryInlineBtn) {
+      retryInlineBtn.onclick = async () => {
+        await Storage.loadInitialCloudData();
+        renderApp();
+      };
+    }
 
     appEl.querySelector('#tab-auth-login').onclick = () => {
       if (activeUsers.length === 0) return;
@@ -352,6 +383,13 @@ async function renderLoginScreen(appEl) {
             <p class="text-xs text-slate-400 mt-1">${manualNameMode ? 'Nhập đúng họ tên và mã PIN 4 số của bạn' : 'Đăng nhập tài khoản của bạn'}</p>
           </div>
 
+          ${!cloudStatus.ok || cloudStatus.usingBackup ? `
+            <div class="card p-2 flex items-center justify-between gap-2 text-xs" style="background: rgba(245,158,11,0.12); border-color: var(--color-amber-500);">
+              <span class="text-amber-300">💾 Đang dùng bản sao lưu trên máy</span>
+              <button type="button" id="btn-sync-retry-inline" class="text-amber-400 font-bold" style="background:none;border:none;cursor:pointer;">Đồng bộ</button>
+            </div>
+          ` : ''}
+
           <div class="flex gap-2">
             <button type="button" id="tab-auth-login" class="btn btn-primary flex-1 text-xs">🔑 Đăng nhập</button>
             <button type="button" id="tab-auth-register" class="btn btn-secondary flex-1 text-xs">➕ Đăng ký mới</button>
@@ -410,6 +448,14 @@ async function renderLoginScreen(appEl) {
     `;
 
     appEl.querySelector('#btn-login-install-app').onclick = () => handleInstallClick();
+
+    const retryInlineBtn = appEl.querySelector('#btn-sync-retry-inline');
+    if (retryInlineBtn) {
+      retryInlineBtn.onclick = async () => {
+        await Storage.loadInitialCloudData();
+        renderApp();
+      };
+    }
 
     appEl.querySelector('#tab-auth-register').onclick = () => {
       userManuallyChoseRegister = true;
@@ -764,10 +810,23 @@ if (typeof document !== 'undefined') {
     // Chờ tải dữ liệu từ Cloud Firestore xong trước khi mở màn hình Đăng nhập
     await Storage.loadInitialCloudData();
 
-    Storage.initCloudSync((entity) => {
+    if (AppState.isAuthenticated && AppState.currentUser) {
+      const freshUser = await Storage.getUserById(AppState.currentUser.id);
+      if (freshUser && freshUser.status !== 'deleted' && freshUser.isActive !== false && freshUser.is_active !== false) {
+        AppState.setCurrentUser({ ...freshUser });
+      }
+    }
+
+    Storage.initCloudSync(async (entity) => {
       if (entity === 'chat_messages') {
         refreshChatUnreadBadges();
         return;
+      }
+      if (entity === 'users' && AppState.isAuthenticated && AppState.currentUser) {
+        const freshUser = await Storage.getUserById(AppState.currentUser.id);
+        if (freshUser && freshUser.status !== 'deleted' && freshUser.isActive !== false && freshUser.is_active !== false) {
+          AppState.currentUser = { ...freshUser };
+        }
       }
       if (!AppState.isAuthenticated && authMode === 'register' && userManuallyChoseRegister) return;
       if (entity === 'users' && !AppState.isAuthenticated && !userManuallyChoseRegister) {
