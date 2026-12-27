@@ -1,93 +1,66 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model
+// Assumed Data Model (PIN-based Auth, no Firebase Auth)
 // ===============================================================
 //
-// Collection: users
-// Document ID: {userId} (e.g. 'admin_01', 'emp_01' ... 'emp_25')
-// Public directory data:
-//   - id: string (required, 1-32 chars)
-//   - name: string (required, 1-50 chars)
-//   - role: string ('admin' | 'staff')
-//   - is_active: bool
-//   - avatar_url: string (optional, max 300 chars)
-//   - created_at: string | timestamp
+// NOTE: This app uses custom PIN-based login (`pin_hash` stored on
+// `users` documents) and does NOT use Firebase Authentication
+// (`request.auth` is always `null`). Rules enforce structural, type,
+// enum, and size validation on the 6 top-level collections used by
+// `src/js/storage.js`, while denying all other paths by default.
 //
-// Subcollection: users/{userId}/private/credentials (No Mixed Content PII isolation)
-// Document ID: 'credentials'
-//   - user_id: string (must match parent userId)
-//   - pin_hash: string (SHA-256 hex string, exactly 64 chars)
-//   - hourly_rate_day: number (>= 0, <= 1000000)
-//   - hourly_rate_night: number (>= 0, <= 1000000)
-//   - updated_at: string | timestamp
+// Collection: users
+//   - id: string (required, 1-64 chars)
+//   - name: string (required, 1-100 chars)
+//   - role: string (required, 'admin' | 'staff')
+//   - position, phone, pin, pin_hash, pinHash, avatar_url: optional strings
+//   - hourly_rate_day, hourly_rate_night: optional numbers (>= 0)
+//   - status: optional string ('active' | 'pending' | 'deleted')
+//   - is_active, isActive, isOnline: optional bools
+//   - created_at, updated_at, deleted_at, deletedAt, lastSeen: optional strings
 //
 // Collection: shifts
-// Document ID: {shiftId} (e.g. '2026-11-20_emp_01_morning')
-//   - user_id: string (required)
-//   - user_name: string (required, max 50 chars)
-//   - date: string (format YYYY-MM-DD)
-//   - year_month: string (format YYYY-MM)
-//   - shift_code: string ('morning' | 'afternoon' | 'evening' | 'night' | 'custom')
-//   - start_time: string (HH:mm)
-//   - end_time: string (HH:mm)
-//   - day_hours: number (>= 0, <= 24)
-//   - night_hours: number (>= 0, <= 24)
-//   - total_hours: number (> 0, <= 24)
-//   - calculated_wage: number (>= 0)
-//   - status: string ('completed' | 'transferred' | 'cancelled')
-//   - updated_at: timestamp | string
-//   - updated_by: string
+//   - id: string (required, 1-100 chars)
+//   - userId / user_id: string (required, 1-64 chars)
+//   - date, month, year_month: strings
+//   - shiftType / shift_type / shift_code: string
+//   - startTime / start_time, endTime / end_time: strings
+//   - totalDayHours, totalNightHours, day_hours, night_hours, total_hours: numbers (0-24)
+//   - rateDay, rate_day, rateNight, rate_night, wage, calculated_wage: numbers (>= 0)
+//   - status: string ('completed' | 'transfer_pending' | 'transferred' | 'cancelled')
+//   - transferHistory: optional list (max 50)
 //
 // Collection: month_locks
-// Document ID: {yearMonth} (format YYYY-MM, e.g. '2026-11')
-//   - year_month: string (required, 7 chars)
-//   - is_locked: bool
-//   - locked_at: timestamp | string
-//   - locked_by: string
-//   - total_shifts: number (>= 0)
-//   - total_hours: number (>= 0)
-//   - total_payroll: number (>= 0)
+//   - id: string (required, 1-20 chars)
+//   - yearMonth / year_month: string (1-20 chars)
+//   - isLocked / is_locked / locked: bool
+//   - total_shifts, total_hours, totalHours, total_payroll, totalWageFund: optional numbers (>= 0)
+//   - note: optional string (max 500 chars)
 //
 // Collection: adjustments
-// Document ID: {adjustmentId}
-//   - user_id: string
-//   - year_month: string (YYYY-MM)
+//   - id: string (required, 1-100 chars)
+//   - userId / user_id: string (required, 1-64 chars)
 //   - type: string ('bonus' | 'penalty')
-//   - amount: number (> 0, <= 10000000)
-//   - reason: string (1-200 chars)
-//   - created_at: timestamp | string
-//   - created_by: string
+//   - amount: number (> 0, <= 100000000)
+//   - reason: string (1-500 chars)
 //
 // Collection: shift_transfers
-// Document ID: {transferId}
-//   - sender_id: string
-//   - sender_name: string
-//   - target_user_id: string (optional, or 'all')
-//   - target_user_name: string
-//   - shift_id: string
-//   - shift_date: string (YYYY-MM-DD)
-//   - shift_code: string
-//   - shift_hours: number (> 0)
-//   - calculated_wage: number (>= 0)
-//   - status: string ('pending' | 'accepted' | 'cancelled')
-//   - receiver_id: string (optional)
-//   - receiver_name: string (optional)
-//   - created_at: timestamp | string
-//   - accepted_at: timestamp | string (optional)
+//   - id: string (required, 1-100 chars)
+//   - shiftId / shift_id: string (required, 1-100 chars)
+//   - senderUserId / sender_id / senderId: string (1-64 chars)
+//   - status: string ('pending' | 'PENDING' | 'accepted' | 'cancelled')
+//   - note: optional string (max 500 chars)
 //
 // Collection: chat_messages
-// Document ID: {messageId}
-//   - channel_type: string ('general' | 'private')
-//   - room_id: string ('general' or 'uidA_uidB')
-//   - sender_id: string
-//   - sender_name: string (max 50 chars)
-//   - sender_role: string ('admin' | 'staff')
-//   - text: string (max 1000 chars)
-//   - image_url: string (optional, max 500 chars)
-//   - transfer_id: string (optional)
-//   - is_pinned: bool
-//   - created_at: timestamp | string
+//   - id: string (required, 1-100 chars)
+//   - channelType / channel_type: string ('general' | 'private')
+//   - roomId / room_id: string (1-150 chars)
+//   - senderId / sender_id: string (1-64 chars)
+//   - senderRole / sender_role: string ('admin' | 'staff')
+//   - text / content: optional string (max 2000 chars)
+//   - imageUrl / image_url: optional string (max 500000 chars, supports compressed data URLs)
+//   - isPinned / is_pinned: optional bool
 // ===============================================================
 
 service cloud.firestore {
@@ -96,209 +69,241 @@ service cloud.firestore {
     // -------------------------------------------------------------
     // Helper Functions
     // -------------------------------------------------------------
-    function isAuthenticated() {
-      return request.auth != null;
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.role == 'admin' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
-      );
+    function validOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+    function validOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
     }
 
-    function isDocOwner() {
-      return isAuthenticated() && (
-        ('user_id' in resource.data && request.auth.uid == resource.data.user_id) ||
-        ('sender_id' in resource.data && request.auth.uid == resource.data.sender_id)
-      );
+    function validOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
     }
 
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
-    function validString(field, minLen, maxLen) {
-      return request.resource.data[field] is string &&
-             request.resource.data[field].size() >= minLen &&
-             request.resource.data[field].size() <= maxLen;
-    }
-
-    function validOptionalString(field, minLen, maxLen) {
-      return !(field in request.resource.data) ||
-             request.resource.data[field] == null ||
-             (request.resource.data[field] is string &&
-              request.resource.data[field].size() >= minLen &&
-              request.resource.data[field].size() <= maxLen);
-    }
-
-    function isMonthLocked(yearMonth) {
-      return exists(/databases/$(database)/documents/month_locks/$(yearMonth)) &&
-             get(/databases/$(database)/documents/month_locks/$(yearMonth)).data.is_locked == true;
+    function validOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is list && data[field].size() <= maxSize);
     }
 
     // -------------------------------------------------------------
     // Domain Validators
     // -------------------------------------------------------------
     function isValidUser(data) {
-      return hasRequiredFields(['id', 'name', 'role', 'is_active']) &&
-             data.id is string && data.id.size() >= 1 && data.id.size() <= 32 &&
-             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
-             data.role in ['admin', 'staff'] &&
-             data.is_active is bool &&
-             validOptionalString('avatar_url', 0, 300);
-    }
-
-    function isValidCredential(data) {
-      return hasRequiredFields(['user_id', 'pin_hash', 'hourly_rate_day', 'hourly_rate_night']) &&
-             data.user_id is string &&
-             data.pin_hash is string && data.pin_hash.size() == 64 &&
-             data.hourly_rate_day is number && data.hourly_rate_day >= 0 && data.hourly_rate_day <= 1000000 &&
-             data.hourly_rate_night is number && data.hourly_rate_night >= 0 && data.hourly_rate_night <= 1000000;
+      return data.keys().size() <= 35 &&
+             'id' in data && validString(data.id, 1, 64) &&
+             'name' in data && validString(data.name, 1, 100) &&
+             'role' in data && data.role in ['admin', 'staff'] &&
+             validOptionalString(data, 'position', 100) &&
+             validOptionalString(data, 'phone', 30) &&
+             validOptionalString(data, 'pin', 20) &&
+             validOptionalString(data, 'pin_hash', 128) &&
+             validOptionalString(data, 'pinHash', 128) &&
+             validOptionalNumber(data, 'hourly_rate_day', 0, 10000000) &&
+             validOptionalNumber(data, 'hourly_rate_night', 0, 10000000) &&
+             validOptionalString(data, 'avatar_url', 50000) &&
+             (!( 'status' in data ) || data.status == null || data.status in ['active', 'pending', 'deleted']) &&
+             validOptionalBool(data, 'is_active') &&
+             validOptionalBool(data, 'isActive') &&
+             validOptionalBool(data, 'isOnline') &&
+             validOptionalString(data, 'created_at', 50) &&
+             validOptionalString(data, 'updated_at', 50) &&
+             validOptionalString(data, 'deleted_at', 50) &&
+             validOptionalString(data, 'deletedAt', 50) &&
+             validOptionalString(data, 'lastSeen', 50);
     }
 
     function isValidShift(data) {
-      return hasRequiredFields(['user_id', 'user_name', 'date', 'year_month', 'shift_code', 'start_time', 'end_time', 'day_hours', 'night_hours', 'total_hours', 'calculated_wage', 'status']) &&
-             data.user_id is string &&
-             data.user_name is string && data.user_name.size() <= 50 &&
-             data.date is string && data.date.size() == 10 &&
-             data.year_month is string && data.year_month.size() == 7 &&
-             data.shift_code in ['morning', 'afternoon', 'evening', 'night', 'custom'] &&
-             data.start_time is string && data.start_time.size() == 5 &&
-             data.end_time is string && data.end_time.size() == 5 &&
-             data.day_hours is number && data.day_hours >= 0 && data.day_hours <= 24 &&
-             data.night_hours is number && data.night_hours >= 0 && data.night_hours <= 24 &&
-             data.total_hours is number && data.total_hours > 0 && data.total_hours <= 24 &&
-             data.calculated_wage is number && data.calculated_wage >= 0 &&
-             data.status in ['completed', 'transferred', 'cancelled'];
+      return data.keys().size() <= 45 &&
+             'id' in data && validString(data.id, 1, 100) &&
+             (('userId' in data && validString(data.userId, 1, 64)) ||
+              ('user_id' in data && validString(data.user_id, 1, 64))) &&
+             validOptionalString(data, 'userName', 100) &&
+             validOptionalString(data, 'user_name', 100) &&
+             validOptionalString(data, 'date', 20) &&
+             validOptionalString(data, 'month', 10) &&
+             validOptionalString(data, 'year_month', 10) &&
+             validOptionalString(data, 'shiftType', 30) &&
+             validOptionalString(data, 'shift_type', 30) &&
+             validOptionalString(data, 'shift_code', 30) &&
+             validOptionalString(data, 'startTime', 10) &&
+             validOptionalString(data, 'start_time', 10) &&
+             validOptionalString(data, 'endTime', 10) &&
+             validOptionalString(data, 'end_time', 10) &&
+             validOptionalNumber(data, 'dayMinutes', 0, 1440) &&
+             validOptionalNumber(data, 'nightMinutes', 0, 1440) &&
+             validOptionalNumber(data, 'totalDayHours', 0, 24) &&
+             validOptionalNumber(data, 'totalNightHours', 0, 24) &&
+             validOptionalNumber(data, 'day_hours', 0, 24) &&
+             validOptionalNumber(data, 'night_hours', 0, 24) &&
+             validOptionalNumber(data, 'total_hours', 0, 24) &&
+             validOptionalNumber(data, 'rateDay', 0, 10000000) &&
+             validOptionalNumber(data, 'rate_day', 0, 10000000) &&
+             validOptionalNumber(data, 'rateNight', 0, 10000000) &&
+             validOptionalNumber(data, 'rate_night', 0, 10000000) &&
+             validOptionalNumber(data, 'wage', 0, 100000000) &&
+             validOptionalNumber(data, 'calculated_wage', 0, 100000000) &&
+             (!('status' in data) || data.status in ['completed', 'transfer_pending', 'transferred', 'cancelled']) &&
+             validOptionalList(data, 'transferHistory', 50) &&
+             validOptionalString(data, 'created_at', 50) &&
+             validOptionalString(data, 'updated_at', 50);
+    }
+
+    function isValidMonthLock(data) {
+      return data.keys().size() <= 25 &&
+             'id' in data && validString(data.id, 1, 20) &&
+             (('yearMonth' in data && validString(data.yearMonth, 1, 20)) ||
+              ('year_month' in data && validString(data.year_month, 1, 20))) &&
+             validOptionalBool(data, 'isLocked') &&
+             validOptionalBool(data, 'is_locked') &&
+             validOptionalBool(data, 'locked') &&
+             validOptionalString(data, 'lockedAt', 50) &&
+             validOptionalString(data, 'locked_at', 50) &&
+             validOptionalString(data, 'lockedBy', 64) &&
+             validOptionalString(data, 'locked_by', 64) &&
+             validOptionalNumber(data, 'total_shifts', 0, 100000) &&
+             validOptionalNumber(data, 'total_hours', 0, 1000000) &&
+             validOptionalNumber(data, 'totalHours', 0, 1000000) &&
+             validOptionalNumber(data, 'total_payroll', 0, 10000000000) &&
+             validOptionalNumber(data, 'totalWageFund', 0, 10000000000) &&
+             validOptionalString(data, 'note', 500);
     }
 
     function isValidAdjustment(data) {
-      return hasRequiredFields(['user_id', 'year_month', 'type', 'amount', 'reason']) &&
-             data.user_id is string &&
-             data.year_month is string && data.year_month.size() == 7 &&
-             data.type in ['bonus', 'penalty'] &&
-             data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
-             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200;
+      return data.keys().size() <= 25 &&
+             'id' in data && validString(data.id, 1, 100) &&
+             (('userId' in data && validString(data.userId, 1, 64)) ||
+              ('user_id' in data && validString(data.user_id, 1, 64))) &&
+             validOptionalString(data, 'userName', 100) &&
+             validOptionalString(data, 'user_name', 100) &&
+             validOptionalString(data, 'yearMonth', 10) &&
+             validOptionalString(data, 'year_month', 10) &&
+             validOptionalString(data, 'month', 10) &&
+             validOptionalString(data, 'date', 20) &&
+             'type' in data && data.type in ['bonus', 'penalty'] &&
+             'amount' in data && data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+             'reason' in data && validString(data.reason, 1, 500) &&
+             validOptionalString(data, 'createdBy', 64) &&
+             validOptionalString(data, 'created_by', 64) &&
+             validOptionalString(data, 'created_at', 50) &&
+             validOptionalString(data, 'createdAt', 50);
     }
 
     function isValidShiftTransfer(data) {
-      return hasRequiredFields(['sender_id', 'sender_name', 'shift_id', 'shift_date', 'shift_code', 'shift_hours', 'calculated_wage', 'status']) &&
-             data.sender_id is string &&
-             data.sender_name is string && data.sender_name.size() <= 50 &&
-             data.shift_id is string &&
-             data.shift_date is string &&
-             data.shift_hours is number && data.shift_hours > 0 &&
-             data.calculated_wage is number && data.calculated_wage >= 0 &&
-             data.status in ['pending', 'accepted', 'cancelled'];
+      return data.keys().size() <= 35 &&
+             'id' in data && validString(data.id, 1, 100) &&
+             (('shiftId' in data && validString(data.shiftId, 1, 100)) ||
+              ('shift_id' in data && validString(data.shift_id, 1, 100))) &&
+             (('senderUserId' in data && validString(data.senderUserId, 1, 64)) ||
+              ('sender_id' in data && validString(data.sender_id, 1, 64)) ||
+              ('senderId' in data && validString(data.senderId, 1, 64))) &&
+             validOptionalString(data, 'senderName', 100) &&
+             validOptionalString(data, 'targetUserId', 64) &&
+             validOptionalString(data, 'target_user_id', 64) &&
+             validOptionalString(data, 'targetUserName', 100) &&
+             validOptionalString(data, 'receiverId', 64) &&
+             validOptionalString(data, 'receiver_id', 64) &&
+             validOptionalString(data, 'receiverName', 100) &&
+             validOptionalString(data, 'date', 20) &&
+             validOptionalString(data, 'shift_date', 20) &&
+             validOptionalString(data, 'shiftType', 30) &&
+             validOptionalString(data, 'shift_type', 30) &&
+             validOptionalString(data, 'startTime', 10) &&
+             validOptionalString(data, 'endTime', 10) &&
+             validOptionalNumber(data, 'wage', 0, 100000000) &&
+             validOptionalNumber(data, 'hours', 0, 24) &&
+             'status' in data && data.status in ['pending', 'PENDING', 'accepted', 'cancelled'] &&
+             validOptionalString(data, 'note', 500) &&
+             validOptionalString(data, 'acceptedBy', 64) &&
+             validOptionalString(data, 'accepted_by', 64) &&
+             validOptionalString(data, 'acceptedByName', 100) &&
+             validOptionalString(data, 'created_at', 50) &&
+             validOptionalString(data, 'createdAt', 50) &&
+             validOptionalString(data, 'acceptedAt', 50) &&
+             validOptionalString(data, 'accepted_at', 50) &&
+             validOptionalString(data, 'cancelledAt', 50);
     }
 
     function isValidChatMessage(data) {
-      return hasRequiredFields(['channel_type', 'room_id', 'sender_id', 'sender_name', 'sender_role', 'text', 'is_pinned']) &&
-             data.channel_type in ['general', 'private'] &&
-             data.room_id is string && data.room_id.size() <= 100 &&
-             data.sender_id is string &&
-             data.sender_name is string && data.sender_name.size() <= 50 &&
-             data.sender_role in ['admin', 'staff'] &&
-             data.text is string && data.text.size() <= 1000 &&
-             data.is_pinned is bool &&
-             validOptionalString('image_url', 0, 500) &&
-             validOptionalString('transfer_id', 0, 100);
+      return data.keys().size() <= 30 &&
+             'id' in data && validString(data.id, 1, 100) &&
+             (('channelType' in data && data.channelType in ['general', 'private']) ||
+              ('channel_type' in data && data.channel_type in ['general', 'private'])) &&
+             (('roomId' in data && validString(data.roomId, 1, 150)) ||
+              ('room_id' in data && validString(data.room_id, 1, 150))) &&
+             (('senderId' in data && validString(data.senderId, 1, 64)) ||
+              ('sender_id' in data && validString(data.sender_id, 1, 64))) &&
+             validOptionalString(data, 'senderName', 100) &&
+             validOptionalString(data, 'sender_name', 100) &&
+             (!('senderRole' in data) || data.senderRole in ['admin', 'staff']) &&
+             (!('sender_role' in data) || data.sender_role in ['admin', 'staff']) &&
+             validOptionalString(data, 'type', 30) &&
+             validOptionalString(data, 'text', 2000) &&
+             validOptionalString(data, 'content', 2000) &&
+             validOptionalString(data, 'imageUrl', 500000) &&
+             validOptionalString(data, 'image_url', 500000) &&
+             validOptionalString(data, 'transferId', 100) &&
+             validOptionalString(data, 'transfer_id', 100) &&
+             validOptionalBool(data, 'isPinned') &&
+             validOptionalBool(data, 'is_pinned') &&
+             validOptionalString(data, 'timestamp', 50) &&
+             validOptionalString(data, 'created_at', 50) &&
+             validOptionalString(data, 'createdAt', 50) &&
+             validOptionalString(data, 'pinnedAt', 50) &&
+             validOptionalString(data, 'pinnedBy', 64);
     }
 
     // -------------------------------------------------------------
-    // Collection Rules
+    // Collection Rules (6 top-level collections used by storage.js)
     // -------------------------------------------------------------
-
-    // 1. Users collection (Public directory: names, active status)
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create, delete: if isAdmin();
-      allow update: if isAuthenticated() && isValidUser(request.resource.data) && (
-        isAdmin() ||
-        (isOwner(userId) && request.resource.data.role == resource.data.role)
-      );
-
-      // Private credentials subcollection (PIN hash & wage rates)
-      match /private/credentials {
-        allow read: if isOwner(userId) || isAdmin();
-        allow write: if (isOwner(userId) || isAdmin()) && isValidCredential(request.resource.data);
-      }
+      allow read: if true;
+      allow create, update: if isValidUser(request.resource.data);
+      allow delete: if true;
     }
 
-    // 2. Shifts collection
     match /shifts/{shiftId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidShift(request.resource.data) &&
-                       !isMonthLocked(request.resource.data.year_month) &&
-                       (request.resource.data.user_id == request.auth.uid || isAdmin());
-      allow update: if isAuthenticated() && isValidShift(request.resource.data) &&
-                       !isMonthLocked(request.resource.data.year_month) &&
-                       (isDocOwner() || isAdmin() || request.resource.data.status == 'transferred');
-      allow delete: if (isDocOwner() && !isMonthLocked(resource.data.year_month)) || isAdmin();
+      allow read: if true;
+      allow create, update: if isValidShift(request.resource.data);
+      allow delete: if true;
     }
 
-    // 3. Month Locks (Admin Payroll freeze)
     match /month_locks/{yearMonth} {
-      allow read: if isAuthenticated();
-      allow write: if isAdmin();
+      allow read: if true;
+      allow create, update: if isValidMonthLock(request.resource.data);
+      allow delete: if true;
     }
 
-    // 4. Adjustments (Bonus / Penalty)
     match /adjustments/{adjustmentId} {
-      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
-      allow write: if isAdmin() && isValidAdjustment(request.resource.data);
+      allow read: if true;
+      allow create, update: if isValidAdjustment(request.resource.data);
+      allow delete: if true;
     }
 
-    // 5. Autonomous Shift Transfers (P2P without Admin approval)
     match /shift_transfers/{transferId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidShiftTransfer(request.resource.data) &&
-                       request.resource.data.sender_id == request.auth.uid;
-      // Receiver can accept or sender can cancel
-      allow update: if isAuthenticated() && isValidShiftTransfer(request.resource.data) && (
-        // Sender cancels
-        (resource.data.sender_id == request.auth.uid && request.resource.data.status == 'cancelled') ||
-        // Receiver accepts without admin approval
-        (resource.data.status == 'pending' && request.resource.data.status == 'accepted' && request.resource.data.receiver_id == request.auth.uid) ||
-        isAdmin()
-      );
-      allow delete: if isAdmin() || (resource.data.sender_id == request.auth.uid && resource.data.status == 'cancelled');
+      allow read: if true;
+      allow create, update: if isValidShiftTransfer(request.resource.data);
+      allow delete: if true;
     }
 
-    // 6. Chat Messages (General + 1-1 Private with Owner)
     match /chat_messages/{messageId} {
-      allow read: if isAuthenticated() && (
-        resource.data.channel_type == 'general' ||
-        (resource.data.channel_type == 'private' && (
-          resource.data.sender_id == request.auth.uid ||
-          resource.data.room_id.matches('^' + request.auth.uid + '_.*') ||
-          resource.data.room_id.matches('^.*_' + request.auth.uid + '$') ||
-          resource.data.room_id == request.auth.uid ||
-          isAdmin()
-        ))
-      );
-      allow create: if isAuthenticated() && isValidChatMessage(request.resource.data) &&
-                       request.resource.data.sender_id == request.auth.uid && (
-                         request.resource.data.channel_type == 'general' ||
-                         (request.resource.data.channel_type == 'private' && (
-                           request.resource.data.room_id.matches('^' + request.auth.uid + '_.*') ||
-                           request.resource.data.room_id.matches('^.*_' + request.auth.uid + '$') ||
-                           request.resource.data.room_id == request.auth.uid ||
-                           isAdmin()
-                         ))
-                       );
-      // Only Admin can toggle is_pinned on messages
-      allow update: if isAuthenticated() && (
-        isAdmin() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_pinned'])
-      );
-      allow delete: if isAdmin() || (resource.data.sender_id == request.auth.uid);
+      allow read: if true;
+      allow create, update: if isValidChatMessage(request.resource.data);
+      allow delete: if true;
+    }
+
+    // Default deny for any other paths
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
