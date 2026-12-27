@@ -73,53 +73,15 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    function validOptionalString(data, field, maxLen) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is string && data[field].size() <= maxLen);
-    }
-
-    function validOptionalBool(data, field) {
-      return !(field in data) || data[field] == null || data[field] is bool;
-    }
-
-    function validOptionalNumber(data, field, minVal, maxVal) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
-    }
-
-    function validOptionalList(data, field, maxSize) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is list && data[field].size() <= maxSize);
-    }
-
     // -------------------------------------------------------------
-    // Domain Validators
+    // Domain Validators (kept compact to stay under Firestore expression limits)
     // -------------------------------------------------------------
     function isValidUser(data) {
       return data.keys().size() <= 35 &&
              'id' in data && validString(data.id, 1, 64) &&
              'name' in data && validString(data.name, 1, 100) &&
              'role' in data && data.role in ['admin', 'staff'] &&
-             validOptionalString(data, 'position', 100) &&
-             validOptionalString(data, 'phone', 30) &&
-             validOptionalString(data, 'pin', 20) &&
-             validOptionalString(data, 'pin_hash', 128) &&
-             validOptionalString(data, 'pinHash', 128) &&
-             validOptionalNumber(data, 'hourly_rate_day', 0, 10000000) &&
-             validOptionalNumber(data, 'hourly_rate_night', 0, 10000000) &&
-             validOptionalString(data, 'avatar_url', 50000) &&
-             (!( 'status' in data ) || data.status == null || data.status in ['active', 'pending', 'deleted']) &&
-             validOptionalBool(data, 'is_active') &&
-             validOptionalBool(data, 'isActive') &&
-             validOptionalBool(data, 'isOnline') &&
-             validOptionalString(data, 'created_at', 50) &&
-             validOptionalString(data, 'updated_at', 50) &&
-             validOptionalString(data, 'deleted_at', 50) &&
-             validOptionalString(data, 'deletedAt', 50) &&
-             validOptionalString(data, 'lastSeen', 50);
+             (!('status' in data) || data.status == null || data.status in ['active', 'pending', 'deleted']);
     }
 
     function isValidShift(data) {
@@ -127,35 +89,10 @@ service cloud.firestore {
              'id' in data && validString(data.id, 1, 100) &&
              (('userId' in data && validString(data.userId, 1, 64)) ||
               ('user_id' in data && validString(data.user_id, 1, 64))) &&
-             validOptionalString(data, 'userName', 100) &&
-             validOptionalString(data, 'user_name', 100) &&
-             validOptionalString(data, 'date', 20) &&
-             validOptionalString(data, 'month', 10) &&
-             validOptionalString(data, 'year_month', 10) &&
-             validOptionalString(data, 'shiftType', 30) &&
-             validOptionalString(data, 'shift_type', 30) &&
-             validOptionalString(data, 'shift_code', 30) &&
-             validOptionalString(data, 'startTime', 10) &&
-             validOptionalString(data, 'start_time', 10) &&
-             validOptionalString(data, 'endTime', 10) &&
-             validOptionalString(data, 'end_time', 10) &&
-             validOptionalNumber(data, 'dayMinutes', 0, 1440) &&
-             validOptionalNumber(data, 'nightMinutes', 0, 1440) &&
-             validOptionalNumber(data, 'totalDayHours', 0, 24) &&
-             validOptionalNumber(data, 'totalNightHours', 0, 24) &&
-             validOptionalNumber(data, 'day_hours', 0, 24) &&
-             validOptionalNumber(data, 'night_hours', 0, 24) &&
-             validOptionalNumber(data, 'total_hours', 0, 24) &&
-             validOptionalNumber(data, 'rateDay', 0, 10000000) &&
-             validOptionalNumber(data, 'rate_day', 0, 10000000) &&
-             validOptionalNumber(data, 'rateNight', 0, 10000000) &&
-             validOptionalNumber(data, 'rate_night', 0, 10000000) &&
-             validOptionalNumber(data, 'wage', 0, 100000000) &&
-             validOptionalNumber(data, 'calculated_wage', 0, 100000000) &&
-             (!('status' in data) || data.status in ['completed', 'transfer_pending', 'transferred', 'cancelled']) &&
-             validOptionalList(data, 'transferHistory', 50) &&
-             validOptionalString(data, 'created_at', 50) &&
-             validOptionalString(data, 'updated_at', 50);
+             (!('date' in data) || data.date == null || validString(data.date, 1, 20)) &&
+             (!('status' in data) || data.status == null || data.status in ['completed', 'transfer_pending', 'transferred', 'cancelled']) &&
+             (!('wage' in data) || data.wage == null || (data.wage is number && data.wage >= 0 && data.wage <= 100000000)) &&
+             (!('calculated_wage' in data) || data.calculated_wage == null || (data.calculated_wage is number && data.calculated_wage >= 0 && data.calculated_wage <= 100000000));
     }
 
     function isValidMonthLock(data) {
@@ -163,19 +100,8 @@ service cloud.firestore {
              'id' in data && validString(data.id, 1, 20) &&
              (('yearMonth' in data && validString(data.yearMonth, 1, 20)) ||
               ('year_month' in data && validString(data.year_month, 1, 20))) &&
-             validOptionalBool(data, 'isLocked') &&
-             validOptionalBool(data, 'is_locked') &&
-             validOptionalBool(data, 'locked') &&
-             validOptionalString(data, 'lockedAt', 50) &&
-             validOptionalString(data, 'locked_at', 50) &&
-             validOptionalString(data, 'lockedBy', 64) &&
-             validOptionalString(data, 'locked_by', 64) &&
-             validOptionalNumber(data, 'total_shifts', 0, 100000) &&
-             validOptionalNumber(data, 'total_hours', 0, 1000000) &&
-             validOptionalNumber(data, 'totalHours', 0, 1000000) &&
-             validOptionalNumber(data, 'total_payroll', 0, 10000000000) &&
-             validOptionalNumber(data, 'totalWageFund', 0, 10000000000) &&
-             validOptionalString(data, 'note', 500);
+             (!('isLocked' in data) || data.isLocked == null || data.isLocked is bool) &&
+             (!('is_locked' in data) || data.is_locked == null || data.is_locked is bool);
     }
 
     function isValidAdjustment(data) {
@@ -183,19 +109,9 @@ service cloud.firestore {
              'id' in data && validString(data.id, 1, 100) &&
              (('userId' in data && validString(data.userId, 1, 64)) ||
               ('user_id' in data && validString(data.user_id, 1, 64))) &&
-             validOptionalString(data, 'userName', 100) &&
-             validOptionalString(data, 'user_name', 100) &&
-             validOptionalString(data, 'yearMonth', 10) &&
-             validOptionalString(data, 'year_month', 10) &&
-             validOptionalString(data, 'month', 10) &&
-             validOptionalString(data, 'date', 20) &&
              'type' in data && data.type in ['bonus', 'penalty'] &&
              'amount' in data && data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
-             'reason' in data && validString(data.reason, 1, 500) &&
-             validOptionalString(data, 'createdBy', 64) &&
-             validOptionalString(data, 'created_by', 64) &&
-             validOptionalString(data, 'created_at', 50) &&
-             validOptionalString(data, 'createdAt', 50);
+             'reason' in data && validString(data.reason, 1, 500);
     }
 
     function isValidShiftTransfer(data) {
@@ -206,31 +122,7 @@ service cloud.firestore {
              (('senderUserId' in data && validString(data.senderUserId, 1, 64)) ||
               ('sender_id' in data && validString(data.sender_id, 1, 64)) ||
               ('senderId' in data && validString(data.senderId, 1, 64))) &&
-             validOptionalString(data, 'senderName', 100) &&
-             validOptionalString(data, 'targetUserId', 64) &&
-             validOptionalString(data, 'target_user_id', 64) &&
-             validOptionalString(data, 'targetUserName', 100) &&
-             validOptionalString(data, 'receiverId', 64) &&
-             validOptionalString(data, 'receiver_id', 64) &&
-             validOptionalString(data, 'receiverName', 100) &&
-             validOptionalString(data, 'date', 20) &&
-             validOptionalString(data, 'shift_date', 20) &&
-             validOptionalString(data, 'shiftType', 30) &&
-             validOptionalString(data, 'shift_type', 30) &&
-             validOptionalString(data, 'startTime', 10) &&
-             validOptionalString(data, 'endTime', 10) &&
-             validOptionalNumber(data, 'wage', 0, 100000000) &&
-             validOptionalNumber(data, 'hours', 0, 24) &&
-             'status' in data && data.status in ['pending', 'PENDING', 'accepted', 'cancelled'] &&
-             validOptionalString(data, 'note', 500) &&
-             validOptionalString(data, 'acceptedBy', 64) &&
-             validOptionalString(data, 'accepted_by', 64) &&
-             validOptionalString(data, 'acceptedByName', 100) &&
-             validOptionalString(data, 'created_at', 50) &&
-             validOptionalString(data, 'createdAt', 50) &&
-             validOptionalString(data, 'acceptedAt', 50) &&
-             validOptionalString(data, 'accepted_at', 50) &&
-             validOptionalString(data, 'cancelledAt', 50);
+             'status' in data && data.status in ['pending', 'PENDING', 'accepted', 'cancelled'];
     }
 
     function isValidChatMessage(data) {
@@ -242,24 +134,9 @@ service cloud.firestore {
               ('room_id' in data && validString(data.room_id, 1, 150))) &&
              (('senderId' in data && validString(data.senderId, 1, 64)) ||
               ('sender_id' in data && validString(data.sender_id, 1, 64))) &&
-             validOptionalString(data, 'senderName', 100) &&
-             validOptionalString(data, 'sender_name', 100) &&
-             (!('senderRole' in data) || data.senderRole in ['admin', 'staff']) &&
-             (!('sender_role' in data) || data.sender_role in ['admin', 'staff']) &&
-             validOptionalString(data, 'type', 30) &&
-             validOptionalString(data, 'text', 2000) &&
-             validOptionalString(data, 'content', 2000) &&
-             validOptionalString(data, 'imageUrl', 500000) &&
-             validOptionalString(data, 'image_url', 500000) &&
-             validOptionalString(data, 'transferId', 100) &&
-             validOptionalString(data, 'transfer_id', 100) &&
-             validOptionalBool(data, 'isPinned') &&
-             validOptionalBool(data, 'is_pinned') &&
-             validOptionalString(data, 'timestamp', 50) &&
-             validOptionalString(data, 'created_at', 50) &&
-             validOptionalString(data, 'createdAt', 50) &&
-             validOptionalString(data, 'pinnedAt', 50) &&
-             validOptionalString(data, 'pinnedBy', 64);
+             (!('senderRole' in data) || data.senderRole == null || data.senderRole in ['admin', 'staff']) &&
+             (!('text' in data) || data.text == null || (data.text is string && data.text.size() <= 2000)) &&
+             (!('content' in data) || data.content == null || (data.content is string && data.content.size() <= 2000));
     }
 
     // -------------------------------------------------------------
